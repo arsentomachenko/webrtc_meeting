@@ -13,8 +13,9 @@ import CallEndIcon from '@material-ui/icons/CallEnd';
 import ChatIcon from '@material-ui/icons/Chat';
 
 import { message } from 'antd';
+import 'antd/dist/antd.css'
 
-import { Container, Row, Col} from 'reactstrap';
+import { Row } from 'reactstrap';
 import Modal from 'react-bootstrap/Modal'
 import 'bootstrap/dist/css/bootstrap.css';
 import "./Video.css"
@@ -136,8 +137,6 @@ class Video extends Component {
 		window.localStream = stream
 		this.localVideoref.current.srcObject = stream
 
-		console.log("getUserMediaSuccess")
-
 		// stream.getVideoTracks()[0].onended = () => {
 		//   console.log("video / audio false")
 		//   this.setState({ 
@@ -159,7 +158,7 @@ class Video extends Component {
 			}
 
 			if (navigator.mediaDevices.getDisplayMedia) {
-				navigator.mediaDevices.getDisplayMedia({ video: true })
+				navigator.mediaDevices.getDisplayMedia({ video: true, audio: true })
 					.then(this.getDislayMediaSuccess)
 					.then((stream) => {
 						var main = document.getElementById('main')
@@ -183,8 +182,6 @@ class Video extends Component {
 
 		stream.getVideoTracks()[0].onended = () => {
 			this.setState({
-				video: this.state.video,
-				audio: this.state.audio,
 				screen: false,
 			}, () => {
 				try {
@@ -194,14 +191,32 @@ class Video extends Component {
 					console.log(e)
 				}
 
-				this.getUserMedia()
+				let silence = () => {
+					let ctx = new AudioContext()
+					let oscillator = ctx.createOscillator()
+					let dst = oscillator.connect(ctx.createMediaStreamDestination())
+					oscillator.start()
+					ctx.resume()
+					return Object.assign(dst.stream.getAudioTracks()[0], {enabled: false});
+				}
+				
+				let black = ({width = 640, height = 480} = {}) => {
+					let canvas = Object.assign(document.createElement("canvas"), {width, height});
+					canvas.getContext('2d').fillRect(0, 0, width, height);
+					let stream = canvas.captureStream();
+					return Object.assign(stream.getVideoTracks()[0], {enabled: false});
+				}
+				
+				let blackSilence = (...args) => new MediaStream([black(...args), silence()]);
+				window.localStream = blackSilence()
+
+				// this.getUserMedia()
 			})
 		};
 	}
 
 
 	gotMessageFromServer = (fromId, message) => {
-		//Parse the incoming signal
 		var signal = JSON.parse(message)
 
 		//Make sure it's not coming from yourself
@@ -311,9 +326,13 @@ class Video extends Component {
 							var video = document.createElement('video')
 							video.style.minWidth = "30%"
 							video.style.minHeight = "30%"
+							video.style.maxHeight = "100%"
 							video.style.setProperty("width", width)
 							video.style.setProperty("height", height)
 							video.style.margin = "10px"
+							video.style.borderStyle = "solid"
+							video.style.borderColor = "#bdbdbd"
+							video.style.objectFit = "fill"
 
 							video.setAttribute('data-socket', socketListId);
 							video.srcObject = event.stream
@@ -326,13 +345,16 @@ class Video extends Component {
 
 						//Add the local video stream
 						if (window.localStream !== undefined && window.localStream !== null) {
+							console.log("addStream video")
 							connections[socketListId].addStream(window.localStream);
 						} else {
 
 							let silence = () => {
-								let ctx = new AudioContext(), oscillator = ctx.createOscillator();
-								let dst = oscillator.connect(ctx.createMediaStreamDestination());
-								oscillator.start();
+								let ctx = new AudioContext()
+								let oscillator = ctx.createOscillator()
+								let dst = oscillator.connect(ctx.createMediaStreamDestination())
+								oscillator.start()
+								ctx.resume()
 								return Object.assign(dst.stream.getAudioTracks()[0], {enabled: false});
 							}
 							
@@ -344,8 +366,10 @@ class Video extends Component {
 							}
 							
 							let blackSilence = (...args) => new MediaStream([black(...args), silence()]);
+							window.localStream = blackSilence()
 							
-							connections[socketListId].addStream(blackSilence());
+							console.log("addStream silence")
+							connections[socketListId].addStream(window.localStream);
 						}
 					}
 				});
@@ -460,23 +484,8 @@ class Video extends Component {
 
 	render() {
 		return (
-			<div className="container">
-				<div style={{paddingTop: "20px"}}>
-					<Input value={window.location.href} disable></Input>
-					<Button style={{ 
-						backgroundColor: "#3f51b5", 
-						color: "whitesmoke", 
-						marginLeft: "20px", 
-						marginTop: "10px",
-						width: "110px",
-						fontSize: "10px"}} onClick={this.copyUrl}>Copy invite link</Button>
-				</div>
-				
-				<Row id="main" className="flex-container">
-					<video id="my-video" ref={this.localVideoref} autoPlay muted></video>
-				</Row>
-
-				<div className="btn-down">
+			<div>
+				<div className="btn-down" style={{backgroundColor: "whitesmoke", color: "whitesmoke", textAlign: "center"}}>
 					<IconButton style={{ color: "#424242" }} onClick={this.handleVideo}>
 						{(this.state.video === true) ? <VideocamIcon /> : <VideocamOffIcon />}
 					</IconButton>
@@ -504,7 +513,7 @@ class Video extends Component {
 					<Modal.Header closeButton>
 					<Modal.Title>Chat Room</Modal.Title>
 					</Modal.Header>
-					<Modal.Body style={{overflow: "auto", overflowY: "auto", height: "500px"}} >
+					<Modal.Body style={{overflow: "auto", overflowY: "auto", height: "400px"}} >
 						{this.state.messages.length > 0 ? this.state.messages.map((item) => (
 							<div><b>{item.sender}</b><p style={{ wordBreak: "break-all"}}>{item.data}</p></div>
 						)) : <p>No message yet</p>}
@@ -514,6 +523,29 @@ class Video extends Component {
 						<Button variant="contained" color="primary" onClick={this.sendMessage}>Send</Button>
 					</Modal.Footer>
 				</Modal>
+				
+				<div className="container">
+					<div style={{paddingTop: "20px"}}>
+						<Input value={window.location.href} disable="true"></Input>
+						<Button style={{ 
+							backgroundColor: "#3f51b5", 
+							color: "whitesmoke", 
+							marginLeft: "20px", 
+							marginTop: "10px",
+							width: "110px",
+							fontSize: "10px"}} onClick={this.copyUrl}>Copy invite link</Button>
+					</div>
+					
+					<Row id="main" className="flex-container">
+						<video id="my-video" ref={this.localVideoref} autoPlay muted style={{
+							borderStyle: "solid",
+							borderColor: "#bdbdbd",
+							margin: "10px", 
+							objectFit: "fill",
+							width: "100%", 
+							height: "100%"}}></video>
+					</Row>
+				</div>
 			</div>
 		)
 	}
